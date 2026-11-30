@@ -144,3 +144,22 @@ class ReminderRun(BaseModel):
     sent: int
     failed: int
     skipped_reason: str | None = None
+    
+    
+
+
+class LabTest(BaseModel):
+    """GET /api/stats/lab-test: the check engine scored on freshly made-up bills with planted mistakes."""
+    bills_evaluated: int
+    mistakes_planted: int
+    true_positives: int          # planted mistakes the engine caught
+    false_negatives: int         # planted mistakes it missed
+    false_positives: int         # flags that weren't a planted mistake
+    clean_bills: int
+    clean_bills_flagged: int
+    recall: float                # share of planted mistakes caught
+    precision: float             # share of flags that were real mistakes
+    false_positive_rate: float   # share of clean bills that got any flag
+    recall_goal: float
+    false_alarm_limit: float
+    meets_target: bool

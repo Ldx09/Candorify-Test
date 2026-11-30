@@ -232,6 +232,7 @@ def mark_up_original(pdf_bytes: bytes, bill: Bill, flags: list[Flag], boxes: dic
     for page in PdfReader(io.BytesIO(pdf_bytes)).pages:   # part 1: the original, untouched
         writer.add_page(page)
     for i, page in enumerate(reader.pages):              # part 2: the same pages, marked up
+        added = writer.add_page(page)    # merge on the writer's copy (pypdf 7 needs the page in a writer)
         if i in marks:
             pw, ph = float(page.mediabox.width), float(page.mediabox.height)
             buf = io.BytesIO()
@@ -239,8 +240,7 @@ def mark_up_original(pdf_bytes: bytes, bill: Bill, flags: list[Flag], boxes: dic
             for box, nums in marks[i]:
                 _draw_mark(c, ph, pw, box, nums)
             c.save()
-            page.merge_page(PdfReader(io.BytesIO(buf.getvalue())).pages[0])
-        writer.add_page(page)
+            added.merge_page(PdfReader(io.BytesIO(buf.getvalue())).pages[0])
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=letter)
     _summary_pages(c, bill, flags, rebuilt=False, has_original=True)

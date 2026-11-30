@@ -44,10 +44,10 @@ def reminder_email(full_name: str | None, user_id: int) -> tuple[str, str, str]:
     subject = f"Did your provider get back to you, {name}?"
     paragraphs = [
         f"Hi {name},",
-        "A little while ago, Candorify found possible errors on your medical bill. Have you had a chance to "
-        "reach out to your healthcare provider about them?",
-        "If you haven't yet, we recommend contacting their billing office soon. Your Candorify letter is ready "
-        "in your account if you need it.",
+        "A little while ago, you checked a medical bill with Candorify. Have you had a chance to reach out to "
+        "your healthcare provider about it?",
+        "If you haven't yet, we recommend contacting their billing office soon. You can write a new letter "
+        "anytime on the Letters page in Candorify.",
         "Once you've heard back, please update your survey on Candorify. It takes less than a minute and helps "
         "us show how much people are saving.",
     ]

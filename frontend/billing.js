@@ -11,7 +11,7 @@
   var WEB3FORMS_KEY = "219d466a-6863-40df-95c5-1f72d5774b7e";
   var TEST_CARD = "4242 4242 4242 4242";
   var INCLUDED = ["Everything in Basic", "Every charge explained in your language", "Letters that question specific charges",
-    "New features as they launch"];
+    "Compare each charge to Medicare's price", "Letters written in your own words"];
 
   function $(sel, root) { return (root || document).querySelector(sel); }
   function esc(s) {

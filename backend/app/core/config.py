@@ -59,6 +59,16 @@ class Settings(BaseSettings):
     STATS_CACHE_SECONDS: int = 60
     EARLY_RESULTS_MIN: int = 10         # below this many completed answers the page says "Early results"
 
+
+    # Premium features (Compare to Medicare, "Write it in my own words") are for Premium accounts.
+    # true = everyone gets them, e.g. for a class demo. The Pricing page still lists them as Premium.
+    PREMIUM_FOR_EVERYONE: bool = False
+
+    # Google sign-in (Google Cloud Console > APIs & Services > Credentials > OAuth client ID, type "Web application").
+    # Without both values the "Continue with Google" button says Google sign-in isn't available.
+    GOOGLE_CLIENT_ID: str | None = None
+    GOOGLE_CLIENT_SECRET: str | None = None
+
     # Interactive API docs at /docs. Default: on in development, off in production.
     DOCS_ENABLED: bool | None = None
 

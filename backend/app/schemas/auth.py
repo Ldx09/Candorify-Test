@@ -41,6 +41,7 @@ class UserOut(BaseModel):
     plan_status: str | None = None             # Stripe's status, e.g. "active", "past_due"
     plan_renews_at: datetime | None = None     # when the paid year ends (renews, or ends if canceled)
     plan_cancel_at_period_end: bool = False    # True: canceled, Premium stays until plan_renews_at
+    premium_features: bool = False             # may use the Premium features (Premium plan, or a demo switch)
 
     model_config = {"from_attributes": True}
 

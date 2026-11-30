@@ -21,8 +21,9 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_purpose_token
 from app.models.user import User
-from app.schemas.survey import (PublicStats, ReminderRun, SurveyIn, SurveyMine, SurveyOut, SurveyStart,
+from app.schemas.survey import (LabTest, PublicStats, ReminderRun, SurveyIn, SurveyMine, SurveyOut, SurveyStart,
                                 SurveyUpdate, UnsubscribeIn)
+from app.services import lab_test
 from app.services import survey as svc
 from app.services.email import UNSUBSCRIBE
 
@@ -56,6 +57,13 @@ def update(survey_id: int, body: SurveyUpdate, user: User = Depends(get_current_
 def stats(response: Response, db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"   # the server already caches; browsers always ask again
     return svc.public_stats(db)
+
+
+@public_router.get("/stats/lab-test", response_model=LabTest)
+def lab(response: Response):
+    """New made-up bills on every run (results are reused for 30 seconds). Nothing is stored."""
+    response.headers["Cache-Control"] = "no-store"
+    return lab_test.cached_run()
 
 
 @public_router.post("/survey/unsubscribe", status_code=status.HTTP_204_NO_CONTENT)

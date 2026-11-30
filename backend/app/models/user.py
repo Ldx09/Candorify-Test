@@ -32,6 +32,12 @@ class User(Base):
     def is_premium(self) -> bool:
         return self.plan == "premium"
 
+    @property
+    def premium_features(self) -> bool:
+        """True when this user may use the Premium features (a Premium plan, or PREMIUM_FOR_EVERYONE is on)."""
+        from app.core.config import settings   # local import: keeps the model free of config at import time
+        return self.is_premium or settings.PREMIUM_FOR_EVERYONE
+
 def create_user(db: Session, email: str, password_hash: str, full_name: str | None = None) -> User:
     """Inserts a new user. Raises sqlalchemy IntegrityError if the email already exists."""
     user = User(email=email.lower(), password_hash=password_hash, full_name=full_name)

@@ -6,7 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 
 from app.api.deps import get_current_user
-from app.api.routes import account, assistance, auth, billing, bills, clara, eob, letters, survey, translate, upload
+from app.api.routes import (account, assistance, auth, billing, bills, clara, eob, letters, oauth, survey,
+                            translate, upload)
 from app.core.config import settings
 from app.core.database import Base, check_connection, engine
 from app.core.schema_upgrade import add_missing_columns
@@ -51,6 +52,7 @@ app.add_middleware(
 
 # ---- Public routes (no login needed) ----
 app.include_router(auth.router)  # /api/auth/signup (/register), /api/auth/login
+app.include_router(oauth.router)  # /api/auth/google/login, /api/auth/google/callback (Sign in with Google)
 app.include_router(translate.public_router)  # /api/languages
 app.include_router(clara.router)  # /api/clara/start, /api/clara/ask (help assistant)
 app.include_router(assistance.router)  # /api/assistance/check (public, nothing stored)

@@ -10,8 +10,8 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  // google/apple login stays OFF til Vrajesh adds the backend routes. just flip it to true when he does
-  const OAUTH_ENABLED = { google: false, apple: false };
+  // google sign-in: /api/auth/google (needs GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET on the server). apple stays off
+  const OAUTH_ENABLED = { google: true, apple: false };
 
   // pages anyone can see w/o an account. everything else makes u sign up first
   const PUBLIC_VIEWS = new Set(["home", "pricing", "auth", "team", "legal", "results"]);
@@ -93,6 +93,8 @@
   function plural(n, one, many) { return n === 1 ? one : (many || one + "s"); }
   function prefLang() { return (state.user && state.user.preferred_language) || "en"; }
   function isPaid() { return !!(state.user && state.user.tier === "paid"); }
+  // Premium features: a Premium plan, or the server has them switched on for everyone (PREMIUM_FOR_EVERYONE)
+  function hasPremium() { return isPaid() || !!(state.user && state.user.premium_features); }
   function kindLabel(k) {
     const key = String(k || "").toLowerCase();
     const hit = KIND_LABELS.find(([re]) => re.test(key));
@@ -264,15 +266,26 @@
   function startOAuth(provider) {
     const name = provider === "google" ? "Google" : "Apple";
     if (!OAUTH_ENABLED[provider]) { toast(name + " sign-in is coming soon. Please use your email for now."); return; }
+    const terms = $("#auth-terms");
+    if (state.authMode === "register" && terms && !terms.checked) {
+      authError("Please agree to the Terms and Privacy Notice to create an account.");
+      terms.focus();
+      return;
+    }
+    if (state.pendingView) { try { sessionStorage.setItem("candorify_next", state.pendingView); } catch (e) { /* ignore */ } }
     window.location.href = API.oauthUrl(provider, $("#auth-remember").checked);
   }
 
   // the backend's oauth callback should redirect to /#access_token=...&remember_me=true
+  // returns the page they were trying to reach before signing in (or null)
   function handleOAuthReturn() {
-    if (!window.location.hash || window.location.hash.indexOf("access_token=") === -1) return;
+    if (!window.location.hash || window.location.hash.indexOf("access_token=") === -1) return null;
     const params = new URLSearchParams(window.location.hash.slice(1));
     API.setToken(params.get("access_token"), params.get("remember_me") === "true");
     history.replaceState(null, "", window.location.pathname + window.location.search);
+    let next = null;
+    try { next = sessionStorage.getItem("candorify_next"); sessionStorage.removeItem("candorify_next"); } catch (e) { /* ignore */ }
+    return next && PAGES[next] && !PUBLIC_VIEWS.has(next) ? next : "check";
   }
 
   // "Unsubscribe" in a reminder email opens home.html?unsubscribe=<token> (works without logging in)
@@ -954,7 +967,7 @@
 
   async function benchmarkLines() {
     if (!flow.billId) return;
-    if (!isPaid()) { toast("Medicare price comparison is part of the paid plan.", true); go("pricing"); return; }
+    if (!hasPremium()) { toast("Compare to Medicare is part of Premium.", true); go("pricing"); return; }
     const out = $("#benchmarks");
     out.innerHTML = '<p class="loading">Comparing to Medicare prices…</p>';
     try {
@@ -1074,17 +1087,18 @@
       }
     }
     if (state.letterMode === "flow" && flow.billId) ctx.bill_id = flow.billId;
-    const useAi = $("#tpl-use-ai").checked;
+    const useAi = !!($("#tpl-use-ai") && $("#tpl-use-ai").checked);
+    if (useAi && !hasPremium()) { toast("Writing it in your own words is part of Premium.", true); go("pricing"); return; }
     const btn = $("#btn-write-letter");
-    setBusy(btn, true, useAi ? "Writing with AI…" : "Writing your letter…");
+    setBusy(btn, true, useAi ? "Writing it in your words…" : "Writing your letter…");
     try {
       const r = await API.renderTemplate(type === "dispute" ? "dispute_charge" : "request_itemized_bill", ctx, useAi);
       $("#tpl-subject").value = r.subject || "";
       $("#tpl-body").value = r.body || "";
-      toast("Your letter is ready. Edit anything you like.");
+      toast(useAi && !r.rewritten && r.note ? r.note : "Your letter is ready. Edit anything you like.");
       if (window.innerWidth < 820) $("#tpl-subject").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
-      if (err.status === 402) { toast("Letters about specific charges are part of the paid plan.", true); go("pricing"); }
+      if (err.status === 402) { toast(err.message || "This is part of Premium.", true); go("pricing"); }
       else toast(err.message, true);
     } finally { setBusy(btn, false); }
   }
@@ -1786,7 +1800,7 @@
           <div class="stat"><strong>${p(r.false_positive_rate)}</strong><span>false alarm rate</span></div>
         </div>
         <p class="target ${r.meets_target ? "met" : "not-met"}">${r.meets_target ? "Goal met" : "Goal not met yet"}: catch at least 95% of mistakes with under 5% false alarms.</p>
-        <p class="hint">Tested on ${esc(r.bills_evaluated)} sample bills. Caught ${esc(r.true_positives)}, missed ${esc(r.false_negatives)}, false alarms ${esc(r.false_positives)}.</p>`;
+        <p class="hint">Tested just now on ${esc(r.bills_evaluated)} new made-up bills (${esc(r.mistakes_planted)} planted mistakes, ${esc(r.clean_bills)} bills with none). Caught ${esc(r.true_positives)}, missed ${esc(r.false_negatives)}, false alarms ${esc(r.false_positives)}. Each run makes new bills.</p>`;
     } catch (err) { out.innerHTML = ""; toast(err.message, true); }
     finally { setBusy(btn, false); }
   }
@@ -1976,6 +1990,7 @@
     const hide = (sel) => { const el = $(sel); if (el) el.hidden = true; };
     if (!f.aiLetters && $("#tpl-use-ai")) { $("#tpl-use-ai").checked = false; hide("label:has(#tpl-use-ai)"); }
     if (!f.medicare) hide("#btn-benchmark");
+    if (!OAUTH_ENABLED.apple) $$('[data-oauth="apple"]').forEach((b) => { b.hidden = true; });
     if (!f.payments) hide("#tools-card .badge");
   }
 
@@ -1985,7 +2000,7 @@
     const page = document.body.dataset.view;   // which page this is (set on <body> in each html file)
     if (onThisPage("auth")) setAuthMode(document.body.dataset.authMode || "login");
     if (onThisPage("check")) setStep("start");
-    handleOAuthReturn();
+    const oauthNext = handleOAuthReturn();
     loadDisclaimer();
     loadLanguages();
     await refreshUser();
@@ -2018,6 +2033,10 @@
       showView(page && onThisPage(page) ? page : "home");
       if (page !== "legal") showSurveyGate();     // terms + privacy always stay readable
       return;
+    }
+    if (oauthNext && state.user) {                 // just came back from "Continue with Google"
+      toast("Signed in with Google. Welcome to Candorify!");
+      if (oauthNext !== page) { go(oauthNext); return; }
     }
     if (page === "check" && params.get("survey")) history.replaceState(null, "", window.location.pathname);
     // links like home.html#why or team.html#founder -> show the page + scroll there

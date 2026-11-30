@@ -31,3 +31,11 @@ def survey_done(user: User = Depends(get_current_user), db: Session = Depends(ge
     from app.services.survey import require_no_pending_survey   # local import: avoids an import cycle
     require_no_pending_survey(db, user)
     return user
+
+
+
+def premium_user(user: User = Depends(get_current_user)) -> User:
+    """For Premium features: 402 unless the user is on Premium (or PREMIUM_FOR_EVERYONE is on)."""
+    if not user.premium_features:
+        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "This is part of Candorify Premium.")
+    return user

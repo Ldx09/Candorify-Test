@@ -264,9 +264,10 @@
                 <p class="form-error" id="tpl-contact-error" role="alert" hidden>Enter a real email (name@example.com) or a phone number with at least 10 digits.</p>
               </div>
               <label class="check">
-                <input id="tpl-use-ai" type="checkbox" />
-                <span>Write it with AI</span>
+                <input id="tpl-use-ai" type="checkbox" aria-describedby="tpl-use-ai-hint" />
+                <span>Write it in my own words <span class="badge badge-brand">Premium</span></span>
               </label>
+              <p class="hint" id="tpl-use-ai-hint">Same charges and numbers, in a warmer, more personal voice.</p>
               <button type="button" class="btn btn-primary btn-block" id="btn-write-letter">Write my letter</button>
             </div>
 

@@ -149,7 +149,7 @@
   const API = {
     getToken, setToken, isLoggedIn,
     // stuff the backend can't do yet. the site hides those buttons until these flip to true
-    features: { payments: false, medicare: false, annotatedPdf: true, aiLetters: false },
+    features: { payments: false, medicare: true, annotatedPdf: true, aiLetters: true },
     health: () => request("/health", { auth: false }),
     disclaimer: () => notYet("The disclaimer"),   // site falls back to its own wording
 
@@ -246,7 +246,8 @@
       return { lines: (r.lines || []).map((l) => ({ position: l.line_no - 1, code: l.code,
         plain_english: (l.code_info && l.code_info.plain_english) || l.description, translated: l.plain_english_translated || "" })) };
     },
-    benchmarkBill: () => notYet("Medicare price comparison"),
+    // Premium: each charge next to Medicare's 2026 national price (402 for free accounts)
+    benchmarkBill: (id) => request("/api/bills/" + id + "/medicare"),
     // The bill with the flagged charges highlighted + a summary page. We send the same PDF the user
     // uploaded (read in memory on the server, never stored) so it's marked up on their own bill.
     fetchAnnotatedPdf: async (billId, file) => {
@@ -295,20 +296,24 @@
     // LETTERS
     // letters come from the backend templates. w a bill -> dispute letter lists that bill's chosen flags
     // no bill (the letters page) -> lists whatever charges they typed in
-    renderTemplate: async (template, ctx) => {
+    // rewrite = "Write it in my own words" (Premium): the server checks every number, else keeps the standard wording
+    renderTemplate: async (template, ctx, rewrite = false) => {
       const dispute = template === "dispute_charge";
       const body = {
         letter_type: dispute ? "dispute" : "request",
         patient_name: ctx.patient_name || null, provider_name: ctx.provider_name || null,
         account_number: ctx.account_number || null, date_of_service: ctx.service_date || null,
+        rewrite: !!rewrite,
       };
-      if (ctx.bill_id && (!dispute || (ctx.flag_ids && ctx.flag_ids.length))) {
-        body.bill_id = ctx.bill_id;
-        if (dispute) body.flag_ids = ctx.flag_ids;
+      if (ctx.bill_id) body.bill_id = ctx.bill_id;
+      if (dispute && ctx.bill_id) body.flag_ids = ctx.flag_ids || [];
+      if (dispute && ctx.items && ctx.items.length) {
+        body.items = ctx.items.map((it) => ({ code: String(it.code || "").slice(0, 20),
+          description: String(it.description || "").slice(0, 200), note: String(it.note || "").slice(0, 500) }));
       }
-      if (dispute && ctx.items && ctx.items.length) body.items = ctx.items;
       const r = await request("/api/letters", { method: "POST", body });
-      return { subject: dispute ? "Request for review of billing errors" : "Request for an itemized bill", body: r.text };
+      return { subject: dispute ? "Request for review of billing errors" : "Request for an itemized bill", body: r.text,
+        rewritten: !!r.rewritten, note: r.note || "" };
     },
 
     // ---------- Premium plan (Stripe) ----------

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, survey_done
+from app.api.deps import get_current_user, premium_user, survey_done
 from app.core.config import settings
 from app.core.database import get_db
 from app.engine.loader import load_bills
@@ -25,6 +25,7 @@ from app.schemas.bills import (BillIn, BillOut, BillSummary, FlagStatusUpdate, S
 from app.schemas.questions import QuestionsOut
 from app.services.answers import bill_questions, saved_answers
 from app.services.flags import sync_flags
+from app.services.medicare import MedicareComparison, compare as medicare_compare
 from app.services.retention import delete_bills
 from app.translation.languages import get_language
 from app.translation.service import lookup_code
@@ -208,7 +209,14 @@ async def marked_up_bill(bill_id: int,
         "Access-Control-Expose-Headers": "X-Marked-On-Original, Content-Disposition",
     })
     
+@router.get("/{bill_id}/medicare", response_model=MedicareComparison)
+def compare_to_medicare(bill_id: int, user: User = Depends(premium_user), db: Session = Depends(get_db)):
+    """Premium: each charge next to Medicare's 2026 national price for the same code (see services/medicare.py)."""
+    return medicare_compare(get_own_bill(db, bill_id, user))
+
+
 @router.get("/{bill_id}/translate", response_model=TranslatedBillOut)
+
 def translate_bill(bill_id: int, language: str | None = Query(default=None, max_length=10,
                                                             description="Optional, e.g. es, ar, zh"),
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
