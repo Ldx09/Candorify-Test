@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 
 from app.api.deps import get_current_user
 from app.api.routes import account, assistance, auth, billing, bills, clara, eob, letters, survey, translate, upload
@@ -60,6 +61,11 @@ app.include_router(survey.internal_router)  # /api/internal/send-reminders (dail
 def health():
     return {"status": "ok"}
 
+
+@app.get("/", include_in_schema=False)
+def root():
+    # The backend has no pages of its own: opening its address sends people to the website.
+    return RedirectResponse(settings.FRONTEND_URL.rstrip("/") + "/home.html", status_code=307)
 
 # ---- Protected app routes (login required) ----
 # requireAuth: every route added to `protected` returns 401 unless a valid token is sent.
