@@ -487,7 +487,7 @@
     })();
   </script>
   <!-- localhost = testing. swap to the render link before deploying, phone app does its own thing -->
-  <script>window.CANDORIFY_API_BASE = "http://localhost:8000";</script>
+  <script>window.CANDORIFY_API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://localhost:8000" : "https://candorify-api.onrender.com";</script>
   <script src="api.js"></script>
   <script src="main.js"></script>
   <script src="photo.js" defer></script>

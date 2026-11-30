@@ -363,7 +363,7 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <!-- !! this is set to localhost for testing rn. before we deploy change it to the render link or just "" !! (the phone app swaps it on its own) -->
-  <script>window.CANDORIFY_API_BASE = "http://localhost:8000";</script>
+  <script>window.CANDORIFY_API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://localhost:8000" : "https://candorify-api.onrender.com";</script>
   <script src="api.js"></script>
   <script src="main.js"></script>
   <script src="clara.js" defer></script>
