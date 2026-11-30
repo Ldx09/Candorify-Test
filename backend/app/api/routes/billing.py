@@ -58,9 +58,10 @@ def _stripe_down(err: Exception):
 def _return_base(request: Request) -> str:
     """Send people back to the site they paid from, if it's one of ours."""
     origin = request.headers.get("origin")
-    allowed = set(settings.CORS_ORIGINS) | {settings.FRONTEND_URL.rstrip("/")}
-    return origin if origin in allowed else settings.FRONTEND_URL
-
+    site = settings.FRONTEND_URL.rstrip("/")
+    if origin and (site == origin or site.startswith(origin + "/")):
+        return site   # the website itself (keeps its folder, e.g. https://ldx09.github.io/Candorify-Test/frontend)
+    return origin if origin in settings.CORS_ORIGINS else site
 
 @public_router.get("/config", response_model=BillingConfig)
 def config():
