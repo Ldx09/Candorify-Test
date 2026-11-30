@@ -15,6 +15,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from app.api.deps import get_current_user, survey_done
 
 from app.api.deps import get_current_user
 from app.api.routes.bills import check_language, get_own_bill, make_sample_bill, save_bill
@@ -100,7 +101,7 @@ async def upload_pdf(file: UploadFile = File(..., description="Itemized bill, PD
                                                 description="Which bill, if the PDF has more than one"),
                      language: str | None = Form(default=None, max_length=10,
                                                  description="Language for the questions, e.g. es"),
-                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+                     user: User = Depends(survey_done), db: Session = Depends(get_db)):
     """Reads the PDF, stores the bill, runs the check engine and returns the follow-up questions."""
     check_language(language)
     data = await file.read(MAX_PDF_BYTES + 1)
@@ -123,7 +124,7 @@ async def upload_pdf(file: UploadFile = File(..., description="Itemized bill, PD
 
 
 @router.post("/photo-text", response_model=UploadResult, status_code=status.HTTP_201_CREATED)
-def upload_photo_text(body: PhotoTextIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def upload_photo_text(body: PhotoTextIn, user: User = Depends(survey_done), db: Session = Depends(get_db)):
     """Bill photos read on the user's phone: only their text arrives here, never the images."""
     check_language(body.language)
     if any(len(page) > 400 for page in body.pages):
@@ -136,8 +137,8 @@ def upload_photo_text(body: PhotoTextIn, user: User = Depends(get_current_user),
                    provider_name=real.provider_name)
     
 @router.post("/sample", response_model=UploadResult, status_code=status.HTTP_201_CREATED)
-def upload_sample(body: SampleUploadRequest | None = None, user: User = Depends(get_current_user),
-                  db: Session = Depends(get_db)):
+def upload_sample(body: SampleUploadRequest | None = None, user: User = Depends(survey_done),
+                db: Session = Depends(get_db)):
     """Same response as /pdf, for a sample bill: {"sample_id": "DEMO-001", "language": "es"}."""
     body = body or SampleUploadRequest()
     check_language(body.language)

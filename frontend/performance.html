@@ -82,6 +82,10 @@
           <p class="muted">Tell us what happened. It shows how often our suggestions lead to real changes.</p>
           <div id="followup-out">
             <form id="followup-form" class="followup-form" novalidate>
+              <div class="question" id="fu-which-wrap" hidden>
+                <label class="legend" for="fu-which">Which check?</label>
+                <select id="fu-which" class="auto-width"></select>
+              </div>
               <fieldset class="question">
                 <legend>What did your provider say?</legend>
                 <div class="pill-group" id="fu-outcome"></div>
@@ -89,6 +93,10 @@
               <div class="question" id="fu-amount-wrap" hidden>
                 <label class="legend" for="fu-amount">How much was taken off your bill?</label>
                 <div class="money-input"><span aria-hidden="true">$</span><input id="fu-amount" type="number" min="0" step="0.01" inputmode="decimal" value="0" /></div>
+                <div id="fu-corrected-wrap" hidden>
+                  <label class="legend" for="fu-corrected">How many of our flagged items did they correct?</label>
+                  <select id="fu-corrected" class="auto-width"></select>
+                </div>
               </div>
               <p id="fu-error" class="form-error" role="alert" hidden></p>
               <button type="submit" class="btn btn-primary" id="btn-followup">Send</button>
@@ -109,10 +117,11 @@
           <p class="cap legal-n">How we count</p>
           <h2 id="how-count-title">Where these numbers come from</h2>
           <ul>
-            <li>Every number comes from the survey at the end of a review, or from the follow-up above. We never see or keep your bill.</li>
-            <li>Accuracy is the share of suggestions patients rated accurate. "Not sure" answers are left out.</li>
-            <li>Most surveys are filled in before the provider has replied, so accuracy and savings are patients' own judgment. Amounts confirmed by a provider are shown separately.</li>
-            <li>We only show numbers once enough reviews are in to be meaningful.</li>
+            <li>Every number comes from the survey at the end of a check, or from a later update. We never keep your bill.</li>
+            <li>Accuracy is the share of our flagged items that providers actually corrected, counted once a patient hears back. Our goal is 95%.</li>
+            <li>Savings are the amounts providers took off. A check with $0 saved, or that didn't help, still counts in the totals; it just adds no dollars.</li>
+            <li>"Still waiting" and "I didn't contact them" answers count once they're updated with what the provider said.</li>
+            <li>With fewer than 10 completed answers, the numbers are marked as early results.</li>
           </ul>
         </section>
       </div>

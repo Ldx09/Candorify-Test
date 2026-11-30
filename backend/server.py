@@ -5,13 +5,13 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.deps import get_current_user
-from app.api.routes import account, assistance, auth, billing, bills, clara, eob, letters, translate, upload
+from app.api.routes import account, assistance, auth, billing, bills, clara, eob, letters, survey, translate, upload
 from app.core.config import settings
 from app.core.database import Base, check_connection, engine
 from app.core.schema_upgrade import add_missing_columns
 from app.core.errors import register_error_handlers
 from app.core.http_security import add_http_security
-from app.models import answer_record, bill_record, flag_record, missing_code_record  # noqa: F401  (registers the tables for create_all)
+from app.models import answer_record, bill_record, flag_record, missing_code_record, survey as survey_model  # noqa: F401  (registers the tables for create_all)
 from app.models.user import User
 from app.schemas.auth import UserOut
 from app.services.retention import RetentionScheduler
@@ -54,7 +54,8 @@ app.include_router(translate.public_router)  # /api/languages
 app.include_router(clara.router)  # /api/clara/start, /api/clara/ask (help assistant)
 app.include_router(assistance.router)  # /api/assistance/check (public, nothing stored)
 app.include_router(billing.public_router)  # /api/billing/config, /api/billing/webhook (Stripe)
-
+app.include_router(survey.public_router)  # /api/stats/public (results page), /api/survey/unsubscribe (email link)
+app.include_router(survey.internal_router)  # /api/internal/send-reminders (daily job, X-Cron-Secret header)
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -78,5 +79,5 @@ protected.include_router(letters.router)    # /api/letters
 protected.include_router(upload.router)     # /api/upload/pdf, /api/upload/sample, /api/upload/review
 protected.include_router(eob.router)        # /api/bills/{id}/eob, /eob-text (compare with the insurance EOB)
 protected.include_router(billing.router)    # /api/billing/checkout, /session/{id}, /cancel, /resume (Premium)
-
+protected.include_router(survey.router)     # /api/survey/start, /follow-up, /mine, /{id}
 app.include_router(protected)

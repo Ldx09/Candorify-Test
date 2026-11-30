@@ -301,22 +301,30 @@
 
             <div class="q-list survey-more">
               <fieldset class="question">
-                <legend>Did you find any mistakes we missed?</legend>
-                <div class="pill-group" id="sv-missed"></div>
-              </fieldset>
-              <fieldset class="question">
-                <legend>Have you contacted your provider about these charges?</legend>
+                <legend>Where are things with your provider?</legend>
+                <p class="hint" id="sv-contact-hint">"Still waiting" or "I didn't contact them" is fine. You can update it later from your account.</p>
                 <div class="pill-group" id="sv-contact"></div>
               </fieldset>
-              <div class="question">
-                <label class="legend" for="sv-savings">How much did this save you, or how much could it save you?</label>
+              <div class="question" id="sv-fixed" hidden>
+                <label class="legend" for="sv-saved">How much was taken off your bill?</label>
+                <div class="money-input"><span aria-hidden="true">$</span><input id="sv-saved" type="number" min="0" step="0.01" inputmode="decimal" value="0" /></div>
+                <div id="sv-corrected-wrap">
+                  <label class="legend" for="sv-corrected">How many of our flagged items did they correct?</label>
+                  <select id="sv-corrected" class="auto-width"></select>
+                </div>
+              </div>
+              <div class="question" id="sv-estimate">
+                <label class="legend" for="sv-savings">How much could this save you?</label>
                 <p class="hint" id="sv-savings-hint">Your best guess is fine. Leave it at 0 if nothing.</p>
                 <div class="money-input"><span aria-hidden="true">$</span><input id="sv-savings" type="number" min="0" step="0.01" inputmode="decimal" value="0" aria-describedby="sv-savings-hint" /></div>
-                <div class="pill-group sv-confirmed" id="sv-confirmed" role="radiogroup" aria-label="Is that amount confirmed by your provider?"></div>
               </div>
               <fieldset class="question">
-                <legend>Did Candorify help you?</legend>
+                <legend>Did Candorify help you understand your bill?</legend>
                 <div class="pill-group" id="sv-helped"></div>
+              </fieldset>
+              <fieldset class="question">
+                <legend>Is English your first language?</legend>
+                <div class="pill-group" id="sv-english"></div>
               </fieldset>
               <fieldset class="question">
                 <legend>Overall, how would you rate Candorify? (1 to 5)</legend>
@@ -340,7 +348,7 @@
           <div id="finish-done" class="panel center-card" hidden>
             <div class="done-mark" aria-hidden="true"></div>
             <h2>All done</h2>
-            <p class="muted">Your bill data has been deleted. Once you hear back from your provider, tell us how it went on the results page. It helps the next patient.</p>
+            <p class="muted">Your bill data has been deleted. Once you hear back from your provider, update your answer from Your account. It helps the next patient.</p>
             <div class="row center-row">
               <button type="button" class="btn btn-primary" id="btn-check-another">Check another bill</button>
               <button type="button" class="btn btn-secondary" data-go="results">See our results</button>

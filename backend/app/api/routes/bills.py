@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, Up
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, survey_done
 from app.core.config import settings
 from app.core.database import get_db
 from app.engine.loader import load_bills
@@ -99,7 +99,7 @@ def list_bills(user: User = Depends(get_current_user), db: Session = Depends(get
 
 
 @router.post("", response_model=BillOut, status_code=status.HTTP_201_CREATED)
-def create_bill(body: BillIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_bill(body: BillIn, user: User = Depends(survey_done), db: Session = Depends(get_db)):
     """Stores a bill for the logged-in user. Lines are numbered 1, 2, 3... in the order sent."""
     bill = BillRecord(user_id=user.id, label=body.label, stated_subtotal=body.stated_subtotal,
                       date_of_service=body.date_of_service,
@@ -113,8 +113,8 @@ def create_bill(body: BillIn, user: User = Depends(get_current_user), db: Sessio
 
 
 @router.post("/sample", response_model=BillOut, status_code=status.HTTP_201_CREATED)
-def create_sample_bill(body: SampleBillRequest | None = None, user: User = Depends(get_current_user),
-                       db: Session = Depends(get_db)):
+def create_sample_bill(body: SampleBillRequest | None = None, user: User = Depends(survey_done),
+                    db: Session = Depends(get_db)):
     """Demo helper: stores a sample bill for the logged-in user in one call (bill only; use
     POST /api/upload/sample to also get the flags and follow-up questions)."""
     bill, label = make_sample_bill(body or SampleBillRequest())

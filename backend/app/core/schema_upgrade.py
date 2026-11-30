@@ -11,6 +11,17 @@ Nathalie: the same change for the shared Postgres database is
     ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_cancel_at_period_end BOOLEAN DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_customer_id VARCHAR(255);
     ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_subscription_id VARCHAR(255);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS reminders_opt_out BOOLEAN DEFAULT FALSE;
+    
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS stripe_subscription_id VARCHAR(255);
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS reminders_opt_out BOOLEAN DEFAULT FALSE;
+
+New TABLES (e.g. survey_responses, app/models/survey.py) are created on start by Base.metadata.create_all
+in server.py, so they appear on Render and Neon automatically.
+
+    
+    
+    
 """
 import logging
 
@@ -29,8 +40,8 @@ NEW_COLUMNS = [
     ("users", "plan_cancel_at_period_end", "BOOLEAN DEFAULT FALSE"),
     ("users", "stripe_customer_id", "VARCHAR(255)"),
     ("users", "stripe_subscription_id", "VARCHAR(255)"),
+    ("users", "reminders_opt_out", "BOOLEAN DEFAULT FALSE"),    # survey reminder emails, see app/services/survey.py
 ]
-
 
 def add_missing_columns(engine: Engine) -> None:
     inspector = inspect(engine)

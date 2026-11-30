@@ -1082,3 +1082,21 @@ dialog { border: 1px solid var(--line); border-radius: 0; box-shadow: 0 40px 90p
 .ngal-card:nth-child(6) .ngal-img::before { background-image: url("img/codes.svg"); }
 /* notice under "Check the charges" for summary bills and photos */
 .charges-notice { padding: 12px 14px; border-left: 3px solid var(--ochre, #DDB65F); background: rgba(221, 182, 95, .14); border-radius: 0 10px 10px 0; color: inherit; }
+
+
+/* ---------- survey lock + your checks ---------- */
+/* the lock sits above the page and header but below the Clara help chat (z-index 75), so help stays usable */
+.survey-gate { position: fixed; inset: 0; z-index: 74; display: grid; place-items: center; padding: 20px; background: rgba(20, 38, 41, .55); }
+.survey-gate[hidden] { display: none; }
+.survey-gate-box { width: min(460px, 100%); background: var(--paper, #f6f1e7); color: var(--ink, #1f2a24); padding: 28px; border-radius: 18px; box-shadow: 0 18px 60px rgba(0, 0, 0, .25); }
+.survey-gate-box h2 { margin-top: 0; }
+.survey-gate-box .btn { width: 100%; justify-content: center; margin-top: 8px; }
+.survey-gate-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin: 18px 0 0; font-size: .92rem; }
+body.gate-open { overflow: hidden; }
+.badge-warn { background: var(--ochre, #e3b04b); color: var(--black, #111); }
+.survey-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.survey-row { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid rgba(0, 0, 0, .1); }
+.survey-row:first-child { border-top: 0; padding-top: 0; }
+.survey-row-main { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.survey-update { display: grid; gap: 12px; padding: 12px 0 0; }
+.survey-update .btn { justify-self: start; }

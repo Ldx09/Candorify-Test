@@ -23,3 +23,11 @@ def get_current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Your session has expired. Please log in again",
                             headers={"WWW-Authenticate": "Bearer"})
     return user
+
+
+
+def survey_done(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> User:
+    """For routes that START a new bill check: 409 survey_required while the last check's survey is missing."""
+    from app.services.survey import require_no_pending_survey   # local import: avoids an import cycle
+    require_no_pending_survey(db, user)
+    return user

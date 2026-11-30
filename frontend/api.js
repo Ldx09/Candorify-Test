@@ -56,6 +56,7 @@
       : (fallback || "Request failed (" + res.status + ")");
     const err = new Error(detail);
     err.status = res.status;
+    err.code = data && data.code;   // e.g. "survey_required" (409): the last check's survey isn't in yet
     return err;
   }
 
@@ -256,12 +257,23 @@
       catch (e) { throw new Error("Can't reach Candorify right now. Check your connection and try again."); }
       if (!res.ok) throw failure(res, await parse(res), "We couldn't make the marked-up PDF. Try again.");
       return res.blob();
-    },    // survey isn't stored yet (on hold) so we just delete the bill. if it's already gone thats fine too
-    finalizeUpload: async (billId) => {
-      try { await request("/api/bills/" + billId, { method: "DELETE" }); }
-      catch (e) { if (e.status !== 404) throw e; }
-      return { ok: true };
     },
+    // the survey step: from here on the survey must be sent before a new check (the app locks until then)
+    startSurvey: (billId, providerName, flagsShown) =>
+      request("/api/survey/start", { method: "POST", body: { bill_id: billId, provider_name: providerName || null,
+        flags_found: flagsShown == null ? null : flagsShown } }),
+    // sends the survey; the backend saves the answers and deletes the bill. if the bill is already gone
+    // (expired) the answers still count
+    finalizeUpload: async (billId, survey) => {
+      try { return await request("/api/survey/follow-up", { method: "POST", body: Object.assign({}, survey, billId ? { bill_id: billId } : {}) }); }
+      catch (e) {
+        if (e.status !== 404 || !billId) throw e;
+        return request("/api/survey/follow-up", { method: "POST", body: survey });
+      }
+    },
+    surveyMine: () => request("/api/survey/mine"),                    // { survey_required, required, latest, responses }
+    updateSurvey: (id, payload) => request("/api/survey/" + id, { method: "PATCH", body: payload }),
+    unsubscribe: (token) => request("/api/survey/unsubscribe", { method: "POST", auth: false, body: { token } }),
 
     // ------ code lookup ------
     languages: async () => {
@@ -306,8 +318,7 @@
     cancelPremium: () => request("/api/billing/cancel", { method: "POST" }),
     resumePremium: () => request("/api/billing/resume", { method: "POST" }),
     
-    // our results
-    // these feed the our results page (performance.html). Nat these are the ones that'll need the survey data once we actually save it
+    // our results (performance.html): real survey numbers from the backend
     publicStats: () => request("/api/stats/public", { auth: false }),
     score: () => request("/api/stats/lab-test", { auth: false }),
     submitFollowUp: (payload) => request("/api/survey/follow-up", { method: "POST", body: payload }),

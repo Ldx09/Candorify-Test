@@ -27,8 +27,7 @@ services:
         value: "30"
       - key: GEMINI_API_KEY             # paste the team's key in the Render dashboard (never commit it)
         sync: false
-      - key: DOCS_ENABLED               # on for the midterm demo; set to "false" afterwards
-        value: "true"
+      - key: DOCS_ENABLED               # on for the midterm demo; set to "false" afterwards        value: "true"
 
 databases:
   - name: candorify-db

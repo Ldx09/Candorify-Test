@@ -25,6 +25,9 @@ class User(Base):
     stripe_customer_id: Mapped[str | None] = mapped_column(String(255), index=True)
     stripe_subscription_id: Mapped[str | None] = mapped_column(String(255))
 
+    # Survey reminder emails: True after the user clicks "Unsubscribe" in one.
+    reminders_opt_out: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    
     @property
     def is_premium(self) -> bool:
         return self.plan == "premium"

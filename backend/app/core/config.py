@@ -45,6 +45,20 @@ class Settings(BaseSettings):
     PREMIUM_INTERVAL: Literal["month", "year"] = "year"
     FRONTEND_URL: str = "http://localhost:5500"  # where Stripe sends people back after paying
 
+    # Survey reminder emails (Brevo, https://www.brevo.com). Without EMAIL_API_KEY no email is sent.
+    # EMAIL_FROM_ADDRESS must be a sender verified in Brevo (Senders, Domains & Dedicated IPs > Senders).
+    EMAIL_API_KEY: str | None = None
+    EMAIL_FROM_ADDRESS: str | None = None
+    EMAIL_FROM_NAME: str = "Candorify"
+    # The daily GitHub Actions job sends this in the X-Cron-Secret header to POST /api/internal/send-reminders.
+    INTERNAL_CRON_SECRET: str | None = None
+    REMINDER_INTERVAL_DAYS: int = 7     # first reminder this many days after the survey, then every this many days
+    REMINDER_MAX: int = 3               # at most this many reminders per check
+
+    # Public results page: numbers are recomputed at most this often (submitting a survey refreshes them at once).
+    STATS_CACHE_SECONDS: int = 60
+    EARLY_RESULTS_MIN: int = 10         # below this many completed answers the page says "Early results"
+
     # Interactive API docs at /docs. Default: on in development, off in production.
     DOCS_ENABLED: bool | None = None
 
@@ -65,6 +79,8 @@ class Settings(BaseSettings):
             raise ValueError("RETENTION_DAYS must be at least 1")
         if self.SESSION_HOURS < 1 or self.REMEMBER_ME_DAYS < 1:
             raise ValueError("SESSION_HOURS and REMEMBER_ME_DAYS must be at least 1")
+        if self.REMINDER_INTERVAL_DAYS < 1 or self.REMINDER_MAX < 0 or self.STATS_CACHE_SECONDS < 0:
+            raise ValueError("REMINDER_INTERVAL_DAYS must be at least 1; REMINDER_MAX and STATS_CACHE_SECONDS can't be negative")
         if self.ENV == "production":
             if self.JWT_SECRET in DEV_SECRET_PLACEHOLDERS or len(self.JWT_SECRET) < 32:
                 raise ValueError("In production JWT_SECRET must be a random string of at least 32 characters")
@@ -72,6 +88,10 @@ class Settings(BaseSettings):
                 raise ValueError("In production DATABASE_URL must point to PostgreSQL (SQLite data is lost on redeploy)")
             if self.STRIPE_SECRET_KEY and self.STRIPE_SECRET_KEY.startswith("sk_") and not self.STRIPE_WEBHOOK_SECRET:
                 raise ValueError("In production STRIPE_WEBHOOK_SECRET is required when Stripe is turned on")
+            if self.EMAIL_API_KEY and not self.EMAIL_FROM_ADDRESS:
+                raise ValueError("In production EMAIL_FROM_ADDRESS is required when EMAIL_API_KEY is set")
+            if self.INTERNAL_CRON_SECRET is not None and len(self.INTERNAL_CRON_SECRET) < 24:
+                raise ValueError("In production INTERNAL_CRON_SECRET must be a random string of at least 24 characters")
             if any(o == "*" for o in self.CORS_ORIGINS):
                 raise ValueError("In production CORS_ORIGINS must list the real frontend origins, not '*'")
         return self

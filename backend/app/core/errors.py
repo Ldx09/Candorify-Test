@@ -62,12 +62,20 @@ def _message(err: dict) -> str:
     return prefix + msg
 
 
-def register_error_handlers(app: FastAPI) -> None:
-    @app.exception_handler(RequestValidationError)
-    async def validation_error(request: Request, exc: RequestValidationError):
-        errors = [{"field": _field_path(e.get("loc", ())), "message": _message(e)} for e in exc.errors()]
-        return JSONResponse(status_code=422, content={"detail": errors[0]["message"], "errors": errors})
+SURVEY_REQUIRED = ("Please submit your survey to continue. It takes 30 seconds and helps us show how well "
+                   "Candorify works.")
 
+
+class SurveyRequired(Exception):
+    """A new bill check can't start until the last check's survey is submitted. Answered as
+    409 {"detail": "...", "code": "survey_required"}."""
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(SurveyRequired)
+    async def survey_required(request: Request, exc: SurveyRequired):
+        return JSONResponse(status_code=409, content={"detail": SURVEY_REQUIRED, "code": "survey_required"})
+    
     @app.exception_handler(Exception)
     async def unexpected_error(request: Request, exc: Exception):
         # The full error goes to the server log only (no request body, so no passwords or bill data);
