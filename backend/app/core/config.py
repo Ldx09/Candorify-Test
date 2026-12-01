@@ -32,6 +32,9 @@ class Settings(BaseSettings):
 
     # Gemini (Google AI Studio) for translation. Without a key, everything is shown in English.
     GEMINI_API_KEY: str | None = None
+    # Optional second key (e.g. from another Google account). Used automatically when the main key is out of
+    # quota (429), not allowed (401/403), invalid, or Gemini has a server error (5xx).
+    GEMINI_API_KEY_BACKUP: str | None = None
     GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_TIMEOUT_SECONDS: float = 20.0
 
