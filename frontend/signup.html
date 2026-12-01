@@ -11,6 +11,11 @@
   <!-- mnm44: our 2 fonts, inter tight for everything + instrument serif for the fancy italic bits -->
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,300;0,400;0,500;0,600;1,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <script
+	src="https://challenges.cloudflare.com/turnstile/v0/api.js"
+	async
+	defer
+  ></script>
 </head>
 <body data-view="auth" data-auth-mode="register">
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -116,6 +121,8 @@
             </label>
 
             <p id="auth-error" class="form-error" role="alert" hidden></p>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAGQQbe5jThRr42Wy">
+            </div>
             <button type="submit" class="btn btn-primary btn-block" id="auth-submit">Log in</button>
           </form>
         </div>
