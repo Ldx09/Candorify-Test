@@ -98,9 +98,10 @@
               </div>
 
               <label class="check">
-                <input id="tpl-use-ai" type="checkbox" />
-                <span>Write it with AI</span>
+                <input id="tpl-use-ai" type="checkbox" aria-describedby="tpl-use-ai-hint" />
+                <span>Write it in my own words <span class="badge badge-brand">Premium</span></span>
               </label>
+              <p class="hint" id="tpl-use-ai-hint">Same charges and numbers, in a warmer, more personal voice.</p>
               <button type="button" class="btn btn-primary btn-block" id="btn-write-letter">Write my letter</button>
             </div>
 
@@ -231,7 +232,7 @@
   </script>
 
   <!-- mnm44: leave this empty on the website. the phone app swaps in the render link -->
-  <script>window.CANDORIFY_API_BASE = "http://localhost:8000";</script>
+  <script>window.CANDORIFY_API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://localhost:8000" : "https://candorify-api.onrender.com";</script>
   <script src="api.js"></script>
   <script src="main.js"></script>
   <script src="assistance.js" defer></script>

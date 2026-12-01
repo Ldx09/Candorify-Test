@@ -18,8 +18,8 @@ from app.core.database import IS_SQLITE, SessionLocal
 from app.models.answer_record import AnswerRecord
 from app.models.bill_record import BillLineRecord, BillRecord
 from app.models.flag_record import FlagRecord
+from app.models.survey import SurveyResponse
 from app.models.user import User
-
 logger = logging.getLogger("candorify.retention")
 
 
@@ -39,6 +39,7 @@ def delete_user_and_data(db: Session, user: User) -> int:
     bill_ids = list(db.scalars(select(BillRecord.id).where(BillRecord.user_id == user.id)))
     try:
         count = delete_bills(db, bill_ids)
+        db.execute(delete(SurveyResponse).where(SurveyResponse.user_id == user.id))
         db.execute(delete(User).where(User.id == user.id))
         db.commit()
     except Exception:

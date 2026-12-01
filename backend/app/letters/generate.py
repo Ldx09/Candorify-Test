@@ -126,12 +126,24 @@ def request_letter(details: LetterDetails, bill_label: str | None = None) -> str
     return Template(text).substitute(_fill(details, bill_label))
 
 
-def dispute_letter(bill: Bill, flags: list[Flag], details: LetterDetails,
-                   codes: dict[str, CodeInfo], bill_label: str | None = None) -> str:
-    if not flags:
+def _item_text(n: int, item) -> str:
+    """A charge the patient typed in (or the website flagged): its code and description, then their question."""
+    what = item.description or "A charge on my bill"
+    code = f" (code {item.code})" if item.code else ""
+    note = item.note or "Please confirm that this charge is correct."
+    return f"{n}. {what}{code}.\n   {note}"
+
+
+def dispute_letter(bill: Bill | None, flags: list[Flag], details: LetterDetails,
+                   codes: dict[str, CodeInfo], bill_label: str | None = None, items: list | None = None) -> str:
+    """Lists the engine's flags first, then any extra charges (items) the patient asked about."""
+    items = items or []
+    if not flags and not items:
         raise ValueError("There are no issues to dispute on this bill")
-    issues = "\n\n".join(_issue_text(i, f, bill, codes) for i, f in enumerate(flags, start=1))
-    count = len(flags)
+    parts = [_issue_text(i, f, bill, codes) for i, f in enumerate(flags, start=1)]
+    parts += [_item_text(i, it) for i, it in enumerate(items, start=len(flags) + 1)]
+    issues = "\n\n".join(parts)
+    count = len(parts)
     values = _fill(details, bill_label) | {
         "issues": issues,
         "issue_count_text": "1 item" if count == 1 else f"{count} items",

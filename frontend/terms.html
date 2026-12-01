@@ -148,6 +148,7 @@
               <li>Reading a bill is automatic and <strong>not perfect</strong>. Unusual layouts can be misread, so check the charges we show you.</li>
               <li>Your bill itself is never sent to an AI. Only text that needs translating goes to our AI provider, Google (Gemini): the follow-up questions, plain-language explanations of billing codes, and a copy of your letter with your name, address and account number hidden first.</li>
               <li>Your original PDF is never changed.</li>
+              <li>Survey reminder emails are sent through our email provider, Brevo. It receives only your email address and first name, never anything about your bill.</li>
               <li>We don't sell your data or share it with advertisers.</li>
             </ul>
           </section>
@@ -158,7 +159,9 @@
             <ul>
               <li>Your bill and its details are permanently deleted when you finish your review.</li>
               <li>If you don't finish, they are deleted automatically after 30 days.</li>
-              <li>We keep only anonymous answers from the short survey and the optional follow-up: how many suggestions you found accurate, whether you contacted your provider, how much you saved, and how satisfied you were. They are not linked to your account or your bill, and they make up the numbers on our Our results page.</li>
+              <li>We keep your answers to the short survey at the end of a check and any later updates: what your provider said, how much was taken off, how many of our suggestions were right, whether Candorify helped, whether English is your first language, the language you use the app in, and how satisfied you were. We also keep the provider's name and the date of the check so you can see them in Your account. These answers are linked to your account (so we can send you a reminder and you can update them) but never contain your bill, its charges or any file. They are deleted when you delete your account.</li>
+              <li>The numbers on our Our results page are totals from everyone's answers. They never show who answered.</li>
+              <li>If you said you're still waiting on your provider or haven't contacted them, we may email you up to 3 reminders, one week apart, to ask how it went. Every reminder has an unsubscribe link.</li>
               <li>You can delete your account and everything linked to it at any time from Your account.</li>
             </ul>
           </section>
@@ -276,7 +279,7 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <!-- mnm44: leave this empty on the website. the phone app swaps in the render link -->
-  <script>window.CANDORIFY_API_BASE = "http://localhost:8000";</script>
+  <script>window.CANDORIFY_API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://localhost:8000" : "https://candorify-api.onrender.com";</script>
   <script src="api.js"></script>
   <script src="main.js"></script>
   <script src="clara.js" defer></script>

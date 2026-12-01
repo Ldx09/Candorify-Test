@@ -10,8 +10,8 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  // google/apple login stays OFF til Vrajesh adds the backend routes. just flip it to true when he does
-  const OAUTH_ENABLED = { google: false, apple: false };
+  // google sign-in: /api/auth/google (needs GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET on the server). apple stays off
+  const OAUTH_ENABLED = { google: true, apple: false };
 
   // pages anyone can see w/o an account. everything else makes u sign up first
   const PUBLIC_VIEWS = new Set(["home", "pricing", "auth", "team", "legal", "results"]);
@@ -53,6 +53,7 @@
     letterMode: null,
     manualItems: [{ code: "", description: "", note: "" }],
     lastFocus: null,
+    survey: null,          // GET /api/survey/mine: survey_required locks the app until the survey is sent
   };
 
   let flow = newFlow();
@@ -92,6 +93,8 @@
   function plural(n, one, many) { return n === 1 ? one : (many || one + "s"); }
   function prefLang() { return (state.user && state.user.preferred_language) || "en"; }
   function isPaid() { return !!(state.user && state.user.tier === "paid"); }
+  // Premium features: a Premium plan, or the server has them switched on for everyone (PREMIUM_FOR_EVERYONE)
+  function hasPremium() { return isPaid() || !!(state.user && state.user.premium_features); }
   function kindLabel(k) {
     const key = String(k || "").toLowerCase();
     const hit = KIND_LABELS.find(([re]) => re.test(key));
@@ -139,6 +142,7 @@
 
   // ========== NAVIGATION ==========
   function go(view) {
+    if (surveyLocked() && view !== "legal" && view !== "auth") { showSurveyGate(); return; }
     if (!PUBLIC_VIEWS.has(view) && !API.isLoggedIn()) {
       state.pendingView = view;
       showAuth("register", "Create a free account to " + (VIEW_PURPOSE[view] || "continue") + ". It only takes a minute.");
@@ -163,6 +167,7 @@
     if (view === "pricing") renderPricing();
     if (view === "checkout" && window.CandorifyBilling) window.CandorifyBilling.show(state.user);
     if (view === "results") renderResults(); else stopStatsRefresh();
+    if (view === "account") renderAccount();
     window.scrollTo(0, 0);
     if (view === "check") focusHeading($("#step-" + flow.step));
     else focusHeading($("#view-" + view));
@@ -261,15 +266,38 @@
   function startOAuth(provider) {
     const name = provider === "google" ? "Google" : "Apple";
     if (!OAUTH_ENABLED[provider]) { toast(name + " sign-in is coming soon. Please use your email for now."); return; }
+    const terms = $("#auth-terms");
+    if (state.authMode === "register" && terms && !terms.checked) {
+      authError("Please agree to the Terms and Privacy Notice to create an account.");
+      terms.focus();
+      return;
+    }
+    if (state.pendingView) { try { sessionStorage.setItem("candorify_next", state.pendingView); } catch (e) { /* ignore */ } }
     window.location.href = API.oauthUrl(provider, $("#auth-remember").checked);
   }
 
   // the backend's oauth callback should redirect to /#access_token=...&remember_me=true
+  // returns the page they were trying to reach before signing in (or null)
   function handleOAuthReturn() {
-    if (!window.location.hash || window.location.hash.indexOf("access_token=") === -1) return;
+    if (!window.location.hash || window.location.hash.indexOf("access_token=") === -1) return null;
     const params = new URLSearchParams(window.location.hash.slice(1));
     API.setToken(params.get("access_token"), params.get("remember_me") === "true");
     history.replaceState(null, "", window.location.pathname + window.location.search);
+    let next = null;
+    try { next = sessionStorage.getItem("candorify_next"); sessionStorage.removeItem("candorify_next"); } catch (e) { /* ignore */ }
+    return next && PAGES[next] && !PUBLIC_VIEWS.has(next) ? next : "check";
+  }
+
+  // "Unsubscribe" in a reminder email opens home.html?unsubscribe=<token> (works without logging in)
+  async function handleUnsubscribeLink() {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("unsubscribe");
+    if (!token) return;
+    history.replaceState(null, "", window.location.pathname + window.location.hash);
+    try {
+      await API.unsubscribe(token);
+      toast("Done. You won't get survey reminder emails anymore.");
+    } catch (err) { toast(err.message, true); }
   }
 
   function signOut() {
@@ -300,7 +328,7 @@
       b.setAttribute("aria-label", "Step " + (i + 1) + ": " + STEP_LABELS[STEPS[i]] + (i < cur ? " (done)" : i === cur ? " (current)" : ""));
     });
     $("#step-count").textContent = "Step " + (cur + 1) + " of " + STEPS.length + ": " + STEP_LABELS[flow.step];
-    $("#btn-start-over").hidden = cur === 0 || flow.finished;
+    $("#btn-start-over").hidden = cur === 0 || flow.finished || flow.step === "finish";   // the survey can't be skipped
   }
 
   function prevStep() {
@@ -431,6 +459,7 @@
       setStep("charges");
       renderCharges();
       setChargesIntro(res.notice);    } catch (err) {
+      if (err.code === "survey_required") { $("#upload-status").textContent = ""; checkSurveyLock(true); return; }
       $("#upload-status").textContent = err.message;
       toast(err.message, true);
     } finally { setBusy(btn, false); }
@@ -456,7 +485,10 @@
       }
       setStep("charges");
       renderCharges();
-    } catch (err) { toast(err.message, true); }
+    } catch (err) {
+      if (err.code === "survey_required") { checkSurveyLock(true); return; }
+      toast(err.message, true);
+    }
     finally { setBusy(btn, false); }
   }
 
@@ -935,7 +967,7 @@
 
   async function benchmarkLines() {
     if (!flow.billId) return;
-    if (!isPaid()) { toast("Medicare price comparison is part of the paid plan.", true); go("pricing"); return; }
+    if (!hasPremium()) { toast("Compare to Medicare is part of Premium.", true); go("pricing"); return; }
     const out = $("#benchmarks");
     out.innerHTML = '<p class="loading">Comparing to Medicare prices…</p>';
     try {
@@ -1055,17 +1087,18 @@
       }
     }
     if (state.letterMode === "flow" && flow.billId) ctx.bill_id = flow.billId;
-    const useAi = $("#tpl-use-ai").checked;
+    const useAi = !!($("#tpl-use-ai") && $("#tpl-use-ai").checked);
+    if (useAi && !hasPremium()) { toast("Writing it in your own words is part of Premium.", true); go("pricing"); return; }
     const btn = $("#btn-write-letter");
-    setBusy(btn, true, useAi ? "Writing with AI…" : "Writing your letter…");
+    setBusy(btn, true, useAi ? "Writing it in your words…" : "Writing your letter…");
     try {
       const r = await API.renderTemplate(type === "dispute" ? "dispute_charge" : "request_itemized_bill", ctx, useAi);
       $("#tpl-subject").value = r.subject || "";
       $("#tpl-body").value = r.body || "";
-      toast("Your letter is ready. Edit anything you like.");
+      toast(useAi && !r.rewritten && r.note ? r.note : "Your letter is ready. Edit anything you like.");
       if (window.innerWidth < 820) $("#tpl-subject").scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
-      if (err.status === 402) { toast("Letters about specific charges are part of the paid plan.", true); go("pricing"); }
+      if (err.status === 402) { toast(err.message || "This is part of Premium.", true); go("pricing"); }
       else toast(err.message, true);
     } finally { setBusy(btn, false); }
   }
@@ -1125,13 +1158,29 @@
   const picked = (name) => { const el = $(`input[name="${name}"]:checked`); return el ? el.value : null; };
 
   // these english codes are what get counted on the results page. dont rename them w/o telling Vrajesh!!
+  const OUTCOMES = [
+    ["fixed", "They fixed some or all of it"],
+    ["charges_right", "They said the charges were right"],
+    ["waiting", "Still waiting"],
+    ["not_contacted", "I didn't contact them"],
+  ];
   const SV = {
     flag: [["accurate", "Accurate"], ["inaccurate", "Not accurate"], ["unsure", "Not sure"]],
     missed: [["yes", "Yes"], ["no", "No"], ["unsure", "Not sure"]],
-    contact: [["yes", "Yes, already"], ["planning", "Planning to"], ["no", "No"]],
-    confirmed: [["no", "My estimate"], ["yes", "Confirmed by my provider"]],
+    outcome: OUTCOMES,
     helped: [["yes", "Yes"], ["somewhat", "A little"], ["no", "No"]],
+    yesNo: [["yes", "Yes"], ["no", "No"]],
   };
+  // the language they use the app in (en, es, it, ar, pt...), sent with the survey
+  function uiLanguage() {
+    const sel = $("#translate-lang");
+    return (sel && sel.value) || prefLang() || "en";
+  }
+  // how many flags the user saw on the Review step (or, when finishing a survey later, what the server kept)
+  function flagsShown() { return flow.flagsFound != null ? flow.flagsFound : flow.flags.length; }
+  function optionsUpTo(n, selected) {
+    return Array.from({ length: n + 1 }, (_, i) => `<option value="${i}" ${i === selected ? "selected" : ""}>${i}</option>`).join("");
+  }
 
   function renderFinish() {
     const sample = flow.source === "sample";
@@ -1140,6 +1189,13 @@
     $("#sample-finish").hidden = !sample;
     $("#survey-error").hidden = true;
     if (sample) return;
+    // from here on the survey has to be sent before another check (the app locks until then)
+    if (flow.billId && !flow.surveyStarted) {
+      flow.surveyStarted = true;
+      API.startSurvey(flow.billId, flow.provider, flow.flags.length)
+        .then((r) => { flow.surveyId = r.id; })
+        .catch(() => { flow.surveyStarted = false; });
+    }
     $("#survey-flags").innerHTML = flow.flags.length
       ? `<h3 class="no-margin">Were our suggestions accurate?</h3><p class="muted no-margin">Your best guess is fine.</p>` +
         flow.flags.map((f, n) => `<fieldset class="question">
@@ -1147,12 +1203,26 @@
           <p class="hint">${esc(f.message)}</p>
           <div class="pill-group">${pillsHTML("sv-flag-" + n, SV.flag, f.status === "dismissed" ? "inaccurate" : null, true)}</div>
         </fieldset>`).join("")
-      : `<p class="muted no-margin">We didn't flag anything on this bill.</p>`;
+      : flow.resumeSurvey
+        ? `<p class="muted no-margin">A few quick questions about your check${flow.provider ? " with " + esc(flow.provider) : ""}.</p>`
+        : `<p class="muted no-margin">We didn't flag anything on this bill.</p>`;
     $("#sv-missed").innerHTML = pillsHTML("sv-missed", SV.missed, null);
-    $("#sv-contact").innerHTML = pillsHTML("sv-contact", SV.contact, null, true);
-    $("#sv-confirmed").innerHTML = pillsHTML("sv-confirmed", SV.confirmed, "no");
+    $("#sv-contact").innerHTML = pillsHTML("sv-contact", SV.outcome, null, true);
     $("#sv-helped").innerHTML = pillsHTML("sv-helped", SV.helped, null, true);
+    $("#sv-english").innerHTML = pillsHTML("sv-english", SV.yesNo, null, true);
     $("#sv-sat").innerHTML = pillsHTML("sv-sat", ["1", "2", "3", "4", "5"], null, true);
+    $("#sv-saved").value = "0";
+    $("#sv-savings").value = "0";
+    $("#sv-corrected").innerHTML = optionsUpTo(flagsShown(), 0);
+    $("#sv-corrected-wrap").hidden = flagsShown() === 0;
+    toggleSurveyOutcome();
+  }
+
+  // "They fixed it" asks what was taken off + how many flags they corrected; otherwise the savings estimate
+  function toggleSurveyOutcome() {
+    const fixed = picked("sv-contact") === "fixed";
+    $("#sv-fixed").hidden = !fixed;
+    $("#sv-estimate").hidden = fixed;
   }
 
   async function submitSurvey(e) {
@@ -1161,8 +1231,9 @@
     const missingFlag = flow.flags.findIndex((f, n) => !picked("sv-flag-" + n));
     const checks = [
       [missingFlag >= 0, "Please answer every question about our suggestions.", `sv-flag-${missingFlag}`],
-      [!picked("sv-contact"), "Please tell us if you've contacted your provider.", "sv-contact"],
-      [!picked("sv-helped"), "Please tell us if Candorify helped you.", "sv-helped"],
+      [!picked("sv-contact"), "Please tell us where things are with your provider.", "sv-contact"],
+      [!picked("sv-helped"), "Please tell us if Candorify helped you understand your bill.", "sv-helped"],
+      [!picked("sv-english"), "Please tell us if English is your first language.", "sv-english"],
       [!picked("sv-sat"), "Please rate Candorify from 1 to 5.", "sv-sat"],
     ];
     const problem = checks.find((c) => c[0]);
@@ -1174,37 +1245,131 @@
       return;
     }
     err.hidden = true;
+    const outcome = picked("sv-contact");
+    const fixed = outcome === "fixed";
     const answers = flow.flags.map((f, n) => picked("sv-flag-" + n));
     const count = (v) => answers.filter((a) => a === v).length;
+    const helped = picked("sv-helped");
+    const money2 = (v) => Math.round(Math.max(0, num(v)) * 100) / 100;
     await finalize({
-      // og fields, backend already stores these
-      estimated_savings: Math.max(0, num($("#sv-savings").value)),
-      flags_shown: flow.flags.length,
-      flags_marked_helpful: count("accurate"),
-      satisfaction: parseInt(picked("sv-sat"), 10) || 0,
-      // new ones for the results page
+      provider_outcome: outcome,                     // fixed | charges_right | waiting | not_contacted
+      amount_saved: fixed ? money2($("#sv-saved").value) : 0,
+      flags_confirmed: fixed ? Math.min(flagsShown(), parseInt($("#sv-corrected").value, 10) || 0) : null,
+      helped_understand: helped !== "no",
+      helped,                                        // yes | somewhat | no
+      english_first_language: picked("sv-english") === "yes",
+      ui_language: uiLanguage(),
+      flags_found: flow.resumeSurvey ? null : flow.flags.length,
       flags_accurate: count("accurate"),
       flags_inaccurate: count("inaccurate"),
       flags_unsure: count("unsure"),
-      missed_errors: picked("sv-missed"),          // "yes" | "no" | "unsure" | null
-      contacted_provider: picked("sv-contact"),    // "yes" | "planning" | "no"
-      savings_confirmed: picked("sv-confirmed") === "yes",
-      helped: picked("sv-helped"),                 // "yes" | "somewhat" | "no"
+      missed_errors: picked("sv-missed"),            // yes | no | unsure | null
+      satisfaction: parseInt(picked("sv-sat"), 10) || null,
+      estimated_savings: fixed ? null : money2($("#sv-savings").value),
     }, $("#btn-survey-submit"));
   }
 
   async function finalize(survey, btn) {
     setBusy(btn, true, "Deleting your data…");
     try {
-      if (flow.billId) await API.finalizeUpload(flow.billId, survey);
+      if (flow.resumeSurvey) survey.survey_id = flow.resumeSurvey;
+      await API.finalizeUpload(flow.resumeSurvey ? null : flow.billId, survey);
       flow.billId = null;
+      flow.resumeSurvey = null;
       flow.finished = true;
+      state.survey = null;                           // unlocked; the next page load asks the server again
+      hideSurveyGate();
       $("#survey-form").hidden = true;
       $("#finish-done").hidden = false;
       renderStepper();
       focusHeading($("#finish-done"));
     } catch (err) { toast(err.message, true); }
     finally { setBusy(btn, false); }
+  }
+
+  // ---------- survey lock ----------
+  // once a check reaches the survey step, the rest of the app waits until the survey is sent.
+  // always allowed: sign out, terms + privacy, deleting the account, and the Clara help chat
+  function surveyLocked() { return !!(state.survey && state.survey.survey_required && API.isLoggedIn()); }
+
+  async function checkSurveyLock(show) {
+    if (!API.isLoggedIn()) { state.survey = null; return; }
+    try { state.survey = await API.surveyMine(); }
+    catch (e) { return; }               // if the check fails, never trap anyone
+    if (show && surveyLocked()) showSurveyGate();
+  }
+
+  // finish the survey for a check they left on the survey step (works even if the bill already expired)
+  function resumeSurvey(req) {
+    if (!onThisPage("check")) { window.location.href = PAGES.check + "?survey=" + encodeURIComponent(req.id); return; }
+    hideSurveyGate();
+    flow = newFlow();
+    flow.source = "upload";
+    flow.resumeSurvey = req.id;
+    flow.flagsFound = req.flags_found || 0;
+    flow.provider = req.provider_name || "";
+    showView("check");
+    setStep("finish");
+  }
+
+  function showSurveyGate() {
+    const req = state.survey && state.survey.required;
+    if (!req) return;
+    if (onThisPage("check") && flow.step === "finish" && !flow.finished) {   // they're on the survey already
+      toast("Please submit your survey to continue.");
+      const first = $("#survey-form input");
+      if (first) first.focus();
+      return;
+    }
+    let gate = $("#survey-gate");
+    if (!gate) {
+      gate = document.createElement("div");
+      gate.id = "survey-gate";
+      gate.className = "survey-gate";
+      gate.innerHTML = `
+        <div class="survey-gate-box" role="dialog" aria-modal="true" aria-labelledby="survey-gate-title" aria-describedby="survey-gate-text">
+          <h2 id="survey-gate-title" class="h3">One quick thing first</h2>
+          <p id="survey-gate-text">Please submit your survey to continue. It takes 30 seconds and helps us show how well Candorify works.</p>
+          <button type="button" class="btn btn-primary" id="survey-gate-go">Go to the survey</button>
+          <p class="survey-gate-links">
+            <button type="button" class="link-btn" id="survey-gate-terms">Terms and Privacy</button>
+            <button type="button" class="link-btn" id="survey-gate-signout">Sign out</button>
+            <button type="button" class="link-btn" id="survey-gate-delete">Delete my account</button>
+          </p>
+        </div>`;
+      document.body.appendChild(gate);
+      $("#survey-gate-go").addEventListener("click", () => resumeSurvey(state.survey.required));
+      $("#survey-gate-terms").addEventListener("click", () => { window.location.href = PAGES.legal; });
+      $("#survey-gate-signout").addEventListener("click", signOut);
+      $("#survey-gate-delete").addEventListener("click", deleteAccount);
+      gate.addEventListener("keydown", (e) => {          // keep keyboard focus inside the box
+        if (e.key !== "Tab") return;
+        const items = $$("#survey-gate button");
+        const first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      });
+    }
+    closeMenu(false);
+    gate.hidden = false;
+    document.body.classList.add("gate-open");
+    $("#survey-gate-go").focus();
+  }
+
+  function hideSurveyGate() {
+    const gate = $("#survey-gate");
+    if (gate) gate.hidden = true;
+    document.body.classList.remove("gate-open");
+  }
+
+  async function deleteAccount() {
+    if (!confirm("Permanently delete your account and all your data? This can't be undone.")) return;
+    try {
+      await API.deleteMe();
+      API.setToken("");
+      state.user = null;
+      window.location.href = "home.html";
+    } catch (err) { toast(err.message, true); }
   }
 
   async function finishSample() {
@@ -1365,6 +1530,10 @@
           <button type="button" class="btn btn-secondary" id="acc-signout">Sign out</button>
         </div>
       </div>
+      <div class="card" style="margin-top:16px" id="surveys">
+        <h2 class="h3">Your checks</h2>
+        <div id="my-surveys"><p class="muted">Loading…</p></div>
+      </div>
       <div class="card" style="margin-top:16px">
         <h2 class="h3">Your privacy</h2>
         ${policy.summary ? `<p class="muted">${esc(policy.summary)}</p>` : ""}
@@ -1379,28 +1548,13 @@
     if ($("#acc-cancel")) $("#acc-cancel").onclick = (e) => changeRenewal(true, e.currentTarget);
     if ($("#acc-resume")) $("#acc-resume").onclick = (e) => changeRenewal(false, e.currentTarget);
     $("#acc-signout").onclick = signOut;
-    $("#acc-delete").onclick = async () => {
-      if (!confirm("Permanently delete your account and all your data? This can't be undone.")) return;
-      try {
-        await API.deleteMe();
-        API.setToken("");
-        state.user = null;
-        window.location.href = "home.html";
-      } catch (err) { toast(err.message, true); }
-    };
+    $("#acc-delete").onclick = deleteAccount;
+    renderMySurveys();
   }
 
   // ========== results page (public) ==========
-  // numbers ONLY come from real surveys and the page stays hidden til we have 10 reviews
-  // no fake stats on the live site. ever.
-  const STATS_MIN_REVIEWS = 10;
+  // every number comes from real surveys (GET /api/stats/public). no fake stats on the live site. ever.
   const STATS_REFRESH_MS = 60000;
-  const FU_OUTCOMES = [
-    ["corrected", "They fixed some or all of it"],
-    ["charges_were_right", "They said the charges were right"],
-    ["waiting", "Still waiting"],
-    ["not_contacted", "I didn't contact them"],
-  ];
   let statsTimer = null;
 
   function stopStatsRefresh() { clearInterval(statsTimer); statsTimer = null; }
@@ -1409,17 +1563,12 @@
     loadStats();
     stopStatsRefresh();
     statsTimer = setInterval(() => { if (state.view === "results" && !document.hidden) loadStats(); }, STATS_REFRESH_MS);
-    const loggedIn = API.isLoggedIn();
-    $("#followup-form").hidden = !loggedIn;
-    $("#followup-login").hidden = loggedIn;
-    if (loggedIn && !$("#fu-outcome").children.length) {
-      $("#fu-outcome").innerHTML = pillsHTML("fu-outcome", FU_OUTCOMES, null, true);
-    }
+    renderFollowUpForm();
   }
 
-  const pct = (part, whole) => (whole > 0 ? (part / whole) * 100 : 0);
-  const fmtPct = (x) => (x >= 99.95 || x === 0 ? x.toFixed(0) : x.toFixed(1)) + "%";
+  const fmtPct = (x) => { x *= 100; return (x >= 99.95 || x === 0 ? x.toFixed(0) : x.toFixed(1)) + "%"; };
   const usd = (n) => "$" + Math.round(num(n)).toLocaleString("en-US");
+  const count = (n) => num(n).toLocaleString("en-US");
 
   async function loadStats() {
     const out = $("#stats-live");
@@ -1429,59 +1578,92 @@
       out.innerHTML = '<p class="muted stats-empty">Our results aren\'t available right now. Please try again later.</p>';
       return;
     }
-    const n = (k) => num(s[k]);
-    const reviews = n("reviews");
-    const when = s.updated_at ? new Date(s.updated_at) : new Date();
+    const when = s.last_updated ? new Date(s.last_updated) : new Date();
     $("#stats-updated").textContent = "Updated " + when.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-    if (reviews < STATS_MIN_REVIEWS) {
-      out.innerHTML = `<div class="stats-empty"><p class="nlist-big">Not enough reviews yet</p>
-        <p class="muted">We'll share numbers once ${STATS_MIN_REVIEWS} people have finished a review. So far: ${reviews}.</p></div>`;
+    if (!s.total_responses) {
+      out.innerHTML = `<p class="cap">From real patients</p><div class="stats-empty"><p class="nlist-big">No survey answers yet</p>
+        <p class="muted">Numbers show up here as soon as the first person finishes a check and sends the survey.</p></div>`;
       return;
     }
-
-    const acc = n("flags_accurate"), inacc = n("flags_inaccurate"), rated = acc + inacc;
-    const accRate = pct(acc, rated), wrongRate = pct(inacc, rated);
-    const helped = n("helped_yes") + n("helped_somewhat"), notHelped = n("helped_no");
-    const contacted = n("contacted_yes"), contactAnswers = contacted + n("contacted_planning") + n("contacted_no");
-    const missedAnswers = n("missed_yes") + n("missed_no");
-    const satAvg = n("satisfaction_count") ? n("satisfaction_total") / n("satisfaction_count") : 0;
-    const confirmed = n("savings_confirmed_total"), reported = confirmed + n("savings_estimated_total");
-    const fu = n("followups");
-
-    const meter = (value, goal, goalText, met, scaleMax) => `
-      <div class="meter" role="img" aria-label="${fmtPct(value)}. ${goalText}">
-        <span style="width:${Math.min(100, (value / scaleMax) * 100).toFixed(1)}%"></span>
-        <i style="left:${((goal / scaleMax) * 100).toFixed(1)}%"></i>
-      </div>
-      <p class="cap meter-goal ${met ? "is-met" : ""}">${goalText} · ${met ? "Goal met" : "Not there yet"}</p>`;
+    const acc = s.accuracy_rate;   // provider-confirmed; null until someone heard back on a check with flags
+    const accMet = acc != null && acc >= s.accuracy_goal;
+    const meter = (value, goal) => `
+      <div class="meter" role="img" aria-label="${fmtPct(value)}. Goal: ${fmtPct(goal)} or more">
+        <span style="width:${Math.min(100, value * 100).toFixed(1)}%"></span>
+        <i style="left:${(goal * 100).toFixed(1)}%"></i>
+      </div>`;
+    const langs = Object.entries(s.non_native_by_language || {})
+      .map(([code, n]) => `${esc(state.languages[code] || (code === "unknown" ? "Not given" : code))}: ${count(n)}`).join(" · ");
+    const early = s.early_results
+      ? `<p class="stats-sample">Early results, based on ${count(s.total_responses)} ${plural(s.total_responses, "response")}${s.completed_responses ? ` (${count(s.completed_responses)} heard back from their provider)` : ""}.</p>`
+      : "";
 
     out.innerHTML = `
-      ${s.sample ? '<p class="stats-sample">Preview: these are sample numbers, not real results.</p>' : ""}
+      <p class="cap">From real patients</p>
+      ${early}
       <div class="stats-meters">
         <div class="stats-meter">
-          <p class="cap">Suggestions rated accurate</p>
-          <p class="stats-big">${fmtPct(accRate)}</p>
-          ${meter(accRate, 95, "Goal: 95% or more", accRate >= 95, 100)}
-          <p class="muted small">${acc.toLocaleString("en-US")} of ${rated.toLocaleString("en-US")} rated suggestions</p>
+          <p class="cap">Flagged items providers corrected</p>
+          ${acc == null
+            ? `<p class="stats-big">Not yet</p><p class="muted small">Shows once patients hear back from their provider about a flagged bill.</p>`
+            : `<p class="stats-big">${fmtPct(acc)}</p>
+               ${meter(acc, s.accuracy_goal)}
+               <p class="cap meter-goal ${accMet ? "is-met" : ""}">Goal: ${fmtPct(s.accuracy_goal)} or more · ${accMet ? "Goal met" : "Not there yet"}</p>
+               <p class="muted small">${count(s.accuracy_flags_confirmed)} of ${count(s.accuracy_flags_found)} flagged items corrected</p>`}
+          ${s.patient_rated_accuracy != null
+            ? `<p class="muted small">Patients rated ${fmtPct(s.patient_rated_accuracy)} of our suggestions accurate (${count(s.patient_rated_flags)} rated).</p>` : ""}
         </div>
         <div class="stats-meter">
-          <p class="cap">Suggestions rated not accurate</p>
-          <p class="stats-big">${fmtPct(wrongRate)}</p>
-          ${meter(wrongRate, 5, "Goal: under 5%", wrongRate < 5, 20)}
-          <p class="muted small">${inacc.toLocaleString("en-US")} of ${rated.toLocaleString("en-US")} rated suggestions</p>
+          <p class="cap">Total saved</p>
+          <p class="stats-big">${usd(s.total_dollars_saved)}</p>
+          <p class="muted small">${s.responses_with_savings
+            ? `${count(s.responses_with_savings)} ${plural(s.responses_with_savings, "patient")} saved money, ${usd(s.average_saved)} on average. Amounts taken off by providers.`
+            : "No savings reported by providers yet."}</p>
         </div>
       </div>
       <ol class="nlist-rows stats-rows">
-        <li><p class="nlist-big">${helped.toLocaleString("en-US")} helped</p><p class="nlist-meta">People who said Candorify helped them, at least a little</p><p class="nlist-year">${fmtPct(pct(helped, helped + notHelped))}</p></li>
-        <li><p class="nlist-big">${notHelped.toLocaleString("en-US")} not helped</p><p class="nlist-meta">People who said it didn't help this time</p><p class="nlist-year">${fmtPct(pct(notHelped, helped + notHelped))}</p></li>
-        <li><p class="nlist-big">${usd(reported)}</p><p class="nlist-meta">Savings patients reported, mostly their own estimates. ${usd(confirmed)} confirmed by providers</p><p class="nlist-year">(Reported)</p></li>
-        <li><p class="nlist-big">${fmtPct(pct(contacted, contactAnswers))} reached out</p><p class="nlist-meta">Had already contacted their provider by the end of the review</p><p class="nlist-year">(Contact)</p></li>
-        ${fu ? `<li><p class="nlist-big">${n("followup_corrected").toLocaleString("en-US")} of ${fu.toLocaleString("en-US")} fixed</p><p class="nlist-meta">Follow-ups where the provider fixed some or all of the charges</p><p class="nlist-year">(Follow-up)</p></li>` : ""}
-        ${missedAnswers ? `<li><p class="nlist-big">${fmtPct(pct(n("missed_yes"), missedAnswers))} missed</p><p class="nlist-meta">People who found a mistake we didn't flag</p><p class="nlist-year">(Missed)</p></li>` : ""}
-        <li><p class="nlist-big">${satAvg.toFixed(1)} / 5</p><p class="nlist-meta">Average rating</p><p class="nlist-year">(Rating)</p></li>
-        <li><p class="nlist-big">${reviews.toLocaleString("en-US")} reviews</p><p class="nlist-meta">Finished reviews with a completed survey</p><p class="nlist-year">(Total)</p></li>
+        <li><p class="nlist-big">${s.helped_rate == null ? "–" : fmtPct(s.helped_rate)}</p><p class="nlist-meta">Said Candorify helped them understand their bill</p><p class="nlist-year">(${count(s.helped_answers)} ${plural(s.helped_answers, "answer")})</p></li>
+        <li><p class="nlist-big">${s.saved_rate == null ? "–" : fmtPct(s.saved_rate)}</p><p class="nlist-meta">Of patients who heard back from their provider, saved money</p><p class="nlist-year">(${count(s.completed_responses)} heard back)</p></li>
+        <li><p class="nlist-big">${count(s.non_native_english_assisted)}</p><p class="nlist-meta">People whose first language isn't English we helped${langs ? `<br><span class="muted small">${langs}</span>` : ""}</p><p class="nlist-year">(Language)</p></li>
+        <li><p class="nlist-big">${count(s.total_responses)}</p><p class="nlist-meta">Survey answers so far</p><p class="nlist-year">(Total)</p></li>
       </ol>`;
+  }
+
+  // ---------- follow-up: "Heard back from your provider?" ----------
+  const openChecks = () => ((state.survey && state.survey.responses) || []).filter((r) => r.status === "waiting" || r.status === "not_contacted");
+  const checkName = (r) => (r.provider_name || "Bill check") + (r.check_date ? " · " + shortDate(r.check_date) : "");
+  function shortDate(iso) {
+    const d = new Date(String(iso).slice(0, 10) + "T12:00:00");
+    return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function renderFollowUpForm() {
+    const loggedIn = API.isLoggedIn();
+    if (!$("#followup-form")) return;
+    $("#followup-form").hidden = !loggedIn;
+    $("#followup-login").hidden = loggedIn;
+    if (!loggedIn) return;
+    const open = openChecks();
+    $("#fu-which-wrap").hidden = open.length < 2;
+    $("#fu-which").innerHTML = open.map((r) => `<option value="${r.id}">${esc(checkName(r))}</option>`).join("");
+    if (!$("#fu-outcome").children.length) $("#fu-outcome").innerHTML = pillsHTML("fu-outcome", OUTCOMES, null, true);
+    syncFollowUpFields();
+  }
+
+  function selectedOpenCheck() {
+    const open = openChecks();
+    const id = parseInt($("#fu-which").value, 10);
+    return open.find((r) => r.id === id) || open[0] || null;
+  }
+
+  function syncFollowUpFields() {
+    const fixed = picked("fu-outcome") === "fixed";
+    const row = selectedOpenCheck();
+    const flags = row ? row.flags_found : 0;
+    $("#fu-amount-wrap").hidden = !fixed;
+    $("#fu-corrected-wrap").hidden = !fixed || !flags;
+    $("#fu-corrected").innerHTML = optionsUpTo(flags, 0);
   }
 
   async function submitFollowUp(e) {
@@ -1491,13 +1673,115 @@
     if (!outcome) { err.textContent = "Please choose what your provider said."; err.hidden = false; $('input[name="fu-outcome"]').focus(); return; }
     err.hidden = true;
     const btn = $("#btn-followup");
+    const row = selectedOpenCheck();
+    const fixed = outcome === "fixed";
+    const payload = {
+      provider_outcome: outcome,
+      amount_saved: fixed ? Math.round(Math.max(0, num($("#fu-amount").value)) * 100) / 100 : 0,
+      flags_confirmed: fixed && row && row.flags_found ? parseInt($("#fu-corrected").value, 10) || 0 : (fixed ? 0 : null),
+      ui_language: uiLanguage(),
+    };
     setBusy(btn, true, "Sending…");
     try {
-      await API.submitFollowUp({ outcome, amount_saved: outcome === "corrected" ? Math.max(0, num($("#fu-amount").value)) : 0 });
+      if (row) await API.updateSurvey(row.id, payload);
+      else await API.submitFollowUp(payload);
       $("#followup-out").innerHTML = '<p class="followup-thanks">Thank you. Your answer is now part of our results.</p>';
+      await checkSurveyLock(false);
       loadStats();
-    } catch (err2) { toast(err2.message, true); }
+    } catch (err2) {
+      if (err2.code === "survey_required") { checkSurveyLock(true); return; }
+      toast(err2.message, true);
+    }
     finally { setBusy(btn, false); }
+  }
+
+  // ---------- your checks (account page) ----------
+  const SURVEY_STATUS = {
+    needed: ["Survey needed", "badge-warn"],
+    not_contacted: ["Not contacted yet", ""],
+    waiting: ["Reached out, waiting", ""],
+    completed: ["Completed", "badge-brand"],
+  };
+  function surveyLine(r) {
+    if (r.status === "needed") return "Finish the short survey to keep using Candorify.";
+    if (r.status === "not_contacted") return "Reach out to your provider when you can. Your letter is ready.";
+    if (r.status === "waiting") return "Let us know when you hear back.";
+    if (r.provider_outcome === "fixed") return num(r.amount_saved) > 0 ? "Saved " + usd(r.amount_saved) : "Your provider fixed it.";
+    return "Your provider said the charges were right.";
+  }
+
+  async function renderMySurveys() {
+    const wrap = $("#my-surveys");
+    if (!wrap) return;
+    await checkSurveyLock(false);
+    const rows = (state.survey && state.survey.responses) || [];
+    if (!state.survey) { wrap.innerHTML = '<p class="muted">We couldn\'t load your checks. Please try again later.</p>'; return; }
+    if (!rows.length) { wrap.innerHTML = '<p class="muted">No checks yet. When you finish a check, it shows up here with what your provider said.</p>'; return; }
+    wrap.innerHTML = `<ul class="survey-rows">${rows.map((r) => {
+      const [label, cls] = SURVEY_STATUS[r.status] || [r.status, ""];
+      const btn = r.status === "needed"
+        ? `<button type="button" class="btn btn-primary btn-sm" data-survey-finish="${r.id}">Finish survey</button>`
+        : (r.status === "waiting" || r.status === "not_contacted")
+          ? `<button type="button" class="btn btn-secondary btn-sm" data-survey-update="${r.id}" aria-expanded="false">Update</button>` : "";
+      return `<li class="survey-row" id="survey-row-${r.id}">
+        <div class="survey-row-main">
+          <div><strong>${esc(r.provider_name || "Bill check")}</strong><span class="muted small">${r.check_date ? " · " + esc(shortDate(r.check_date)) : ""}</span></div>
+          <span class="badge ${cls}">${esc(label)}</span>
+        </div>
+        <p class="muted small no-margin">${esc(surveyLine(r))}</p>
+        ${btn ? `<div class="row">${btn}</div>` : ""}
+        <div class="survey-update" hidden></div>
+      </li>`;
+    }).join("")}</ul>
+    ${state.survey.reminders_opt_out ? '<p class="muted small">You turned off reminder emails.</p>' : ""}`;
+
+    $$("[data-survey-finish]", wrap).forEach((b) => b.addEventListener("click", () => {
+      const r = rows.find((x) => x.id === Number(b.dataset.surveyFinish));
+      if (r) resumeSurvey(r);
+    }));
+    $$("[data-survey-update]", wrap).forEach((b) => b.addEventListener("click", () => toggleSurveyUpdate(rows.find((x) => x.id === Number(b.dataset.surveyUpdate)), b)));
+    if (window.location.hash === "#surveys") setTimeout(() => scrollToId("surveys"), 80);
+  }
+
+  function toggleSurveyUpdate(r, btn) {
+    const box = $("#survey-row-" + r.id + " .survey-update");
+    const open = box.hidden;
+    box.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    const name = "up-" + r.id;
+    box.innerHTML = `
+      <fieldset class="question"><legend>What did your provider say?</legend>
+        <div class="pill-group">${pillsHTML(name, OUTCOMES, r.provider_outcome, true)}</div></fieldset>
+      <div class="question" data-up-fixed hidden>
+        <label class="legend" for="${name}-amount">How much was taken off your bill?</label>
+        <div class="money-input"><span aria-hidden="true">$</span><input id="${name}-amount" type="number" min="0" step="0.01" inputmode="decimal" value="0" /></div>
+        ${r.flags_found ? `<label class="legend" for="${name}-corrected">How many of our flagged items did they correct?</label>
+        <select id="${name}-corrected" class="auto-width">${optionsUpTo(r.flags_found, 0)}</select>` : ""}
+      </div>
+      <p class="form-error" role="alert" hidden></p>
+      <button type="button" class="btn btn-primary btn-sm" data-up-save>Save</button>`;
+    const sync = () => { $("[data-up-fixed]", box).hidden = picked(name) !== "fixed"; };
+    box.addEventListener("change", sync);
+    sync();
+    $("[data-up-save]", box).addEventListener("click", async (e) => {
+      const outcome = picked(name);
+      const err = $(".form-error", box);
+      if (!outcome) { err.textContent = "Please choose what your provider said."; err.hidden = false; return; }
+      const fixed = outcome === "fixed";
+      const corrected = $("#" + name + "-corrected");
+      const btnSave = e.currentTarget;
+      setBusy(btnSave, true, "Saving…");
+      try {
+        await API.updateSurvey(r.id, {
+          provider_outcome: outcome,
+          amount_saved: fixed ? Math.round(Math.max(0, num($("#" + name + "-amount").value)) * 100) / 100 : 0,
+          flags_confirmed: fixed ? (corrected ? parseInt(corrected.value, 10) || 0 : 0) : null,
+        });
+        toast("Thanks! Your answer is updated.");
+        renderMySurveys();
+      } catch (err2) { err.textContent = err2.message; err.hidden = false; setBusy(btnSave, false); }
+    });
   }
 
   // lab test on made up bills (needs an account bc it runs on the server)
@@ -1516,7 +1800,7 @@
           <div class="stat"><strong>${p(r.false_positive_rate)}</strong><span>false alarm rate</span></div>
         </div>
         <p class="target ${r.meets_target ? "met" : "not-met"}">${r.meets_target ? "Goal met" : "Goal not met yet"}: catch at least 95% of mistakes with under 5% false alarms.</p>
-        <p class="hint">Tested on ${esc(r.bills_evaluated)} sample bills. Caught ${esc(r.true_positives)}, missed ${esc(r.false_negatives)}, false alarms ${esc(r.false_positives)}.</p>`;
+        <p class="hint">Tested just now on ${esc(r.bills_evaluated)} new made-up bills (${esc(r.mistakes_planted)} planted mistakes, ${esc(r.clean_bills)} bills with none). Caught ${esc(r.true_positives)}, missed ${esc(r.false_negatives)}, false alarms ${esc(r.false_positives)}. Each run makes new bills.</p>`;
     } catch (err) { out.innerHTML = ""; toast(err.message, true); }
     finally { setBusy(btn, false); }
   }
@@ -1661,9 +1945,7 @@
 
     // step 6
     on("#survey-form", "submit", submitSurvey);
-    on("#survey-form", "change", () => { $("#survey-error").hidden = true; });
-    // skipping still deletes the bill. skipped: true tells the backend not to count it in the results
-    on("#btn-survey-skip", "click", () => finalize({ skipped: true, estimated_savings: 0, flags_shown: 0, flags_marked_helpful: 0, satisfaction: 0 }, $("#btn-survey-skip")));
+    on("#survey-form", "change", () => { $("#survey-error").hidden = true; toggleSurveyOutcome(); });
     on("#btn-sample-done", "click", finishSample);
     on("#btn-check-another", "click", resetFlow);
 
@@ -1685,7 +1967,7 @@
     on("#btn-upgrade", "click", startUpgrade);
     on("#btn-run-accuracy", "click", runAccuracy);
     on("#followup-form", "submit", submitFollowUp);
-    on("#fu-outcome", "change", () => { $("#fu-amount-wrap").hidden = picked("fu-outcome") !== "corrected"; });
+    on("#followup-form", "change", syncFollowUpFields);
   }
 
   // the phone app's back button uses this (js/mobile.js)
@@ -1708,6 +1990,7 @@
     const hide = (sel) => { const el = $(sel); if (el) el.hidden = true; };
     if (!f.aiLetters && $("#tpl-use-ai")) { $("#tpl-use-ai").checked = false; hide("label:has(#tpl-use-ai)"); }
     if (!f.medicare) hide("#btn-benchmark");
+    if (!OAUTH_ENABLED.apple) $$('[data-oauth="apple"]').forEach((b) => { b.hidden = true; });
     if (!f.payments) hide("#tools-card .badge");
   }
 
@@ -1717,10 +2000,12 @@
     const page = document.body.dataset.view;   // which page this is (set on <body> in each html file)
     if (onThisPage("auth")) setAuthMode(document.body.dataset.authMode || "login");
     if (onThisPage("check")) setStep("start");
-    handleOAuthReturn();
+    const oauthNext = handleOAuthReturn();
     loadDisclaimer();
     loadLanguages();
     await refreshUser();
+    await handleUnsubscribeLink();
+    await checkSurveyLock(false);
 
     // stripe sends ppl back here w ?session_id=
     const params = new URLSearchParams(window.location.search);
@@ -1741,6 +2026,19 @@
       if (msg && onThisPage("auth")) { $("#auth-prompt").textContent = msg; $("#auth-prompt").hidden = false; }
       return;
     }
+    // survey lock: a check reached the survey step but the survey wasn't sent
+    if (surveyLocked()) {
+      const req = state.survey.required;
+      if (page === "check") { showView("check"); resumeSurvey(req); return; }
+      showView(page && onThisPage(page) ? page : "home");
+      if (page !== "legal") showSurveyGate();     // terms + privacy always stay readable
+      return;
+    }
+    if (oauthNext && state.user) {                 // just came back from "Continue with Google"
+      toast("Signed in with Google. Welcome to Candorify!");
+      if (oauthNext !== page) { go(oauthNext); return; }
+    }
+    if (page === "check" && params.get("survey")) history.replaceState(null, "", window.location.pathname);
     // links like home.html#why or team.html#founder -> show the page + scroll there
     const target = window.location.hash.slice(1);
     if (page === "home" && target) showView("home"); else go(page || "home");

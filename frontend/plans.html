@@ -94,7 +94,8 @@
               <li>Everything in Basic</li>
               <li>Every charge explained in your language</li>
               <li>Letters that question specific charges</li>
-              <li>More features coming soon</li>
+              <li>Compare each charge to Medicare's price</li>
+              <li>Letters written in your own words</li>
             </ul>
             <div class="price-foot">
               <button type="button" class="btn btn-primary btn-block" id="btn-upgrade">Upgrade</button>
@@ -198,7 +199,7 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <!-- API base -> localhost for now. remember to change it b4 deploy -->
-  <script>window.CANDORIFY_API_BASE = "http://localhost:8000";</script>
+  <script>window.CANDORIFY_API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://localhost:8000" : "https://candorify-api.onrender.com";</script>
   <script src="api.js"></script>
   <script src="main.js"></script>
   <script src="billing.js" defer></script>
